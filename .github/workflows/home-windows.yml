@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# This fork's Windows package: ScarletNX with the changes of the branch `home` (mouse look), built as build.yml's
+# windows job builds it, and published as a release with its SHA-256. Run by hand, or by a push to `home`.
+name: Home (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [home]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Keep the checkout's line ends for MSYS2's git
+        shell: bash
+        run: git config --local core.autocrlf "$(git config core.autocrlf || echo false)"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .cache/cpm
+            .cache/ccache
+            .cache/deps
+          key: home-windows-x86_64-${{ hashFiles('cpmfile.json', '.patch/**') }}-${{ github.sha }}
+          restore-keys: |
+            home-windows-x86_64-${{ hashFiles('cpmfile.json', '.patch/**') }}-
+            home-windows-x86_64-
+      - name: Set up the caches
+        shell: bash
+        run: bash scripts/ci/caches-env.sh
+      - name: Install Clang, its tools and FFmpeg build tools
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          update: true
+          path-type: strict
+          install: >-
+            git make patch perl patchutils zip mingw-w64-clang-x86_64-glslang
+            mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-llvm
+            mingw-w64-clang-x86_64-lld mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-ninja mingw-w64-clang-x86_64-meson
+            mingw-w64-clang-x86_64-nasm mingw-w64-clang-x86_64-pkgconf
+            mingw-w64-clang-x86_64-python mingw-w64-clang-x86_64-ccache
+      - name: Check required dependencies
+        run: bash scripts/ci/windows.sh dependencies
+      - name: Build the runtime and pinned dependencies
+        env:
+          JDK_ARCH: X64
+          LTO: 'ON'
+        run: bash scripts/ci/windows.sh build
+      - name: Test the mouse look's arithmetic
+        run: ctest --test-dir build/default -R '^mouse_look$' --output-on-failure
+      - name: Bundle runtime DLLs and licenses
+        run: bash scripts/ci/windows.sh bundle
+      - name: Check the package without the toolchain on PATH
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = "$(Resolve-Path stage/bin);$env:SystemRoot\System32;$env:SystemRoot"
+          & .\stage\bin\scarletnx.exe --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Zip the package and take its SHA-256
+        run: |
+          (cd stage && zip -q -r ../ScarletNX-windows-x86_64.zip .)
+          sha256sum ScarletNX-windows-x86_64.zip | cut -d ' ' -f 1 > ScarletNX-windows-x86_64.zip.sha256
+          cat ScarletNX-windows-x86_64.zip.sha256
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="home-$(date -u +%Y-%m-%d)-$(git rev-parse --short=7 HEAD)"
+          gh release create "$tag" ScarletNX-windows-x86_64.zip ScarletNX-windows-x86_64.zip.sha256 \
+            --target "$GITHUB_SHA" --title "ScarletNX for Home, $tag" \
+            --notes "ScarletNX with mouse look (the branch home), built from $GITHUB_SHA. GPL-3.0-or-later, the source is this repository at that commit."

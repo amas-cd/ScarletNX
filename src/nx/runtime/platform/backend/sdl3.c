@@ -18,6 +18,7 @@
 #include "nx/runtime/platform/plat.h"
 #include "nx/runtime/platform/tracy.h"
 #include "nx/runtime/platform/unattended.h"
+#include "nx/runtime/platform/mouse_look.h"
 #include "nx/runtime/platform/overlay.h"
 #include "nx/runtime/platform/ctrl_applet.h"
 #include "nx/runtime/platform/ctrl_scan.h"
@@ -1615,6 +1616,16 @@ static void touch_finger(const SDL_Event* e) {
 }
 /* whether the mouse reaches the game as its Joy-Con mouse: at Hotkey while mouse mode is declared, at Auto while it
    isn't let go */
+/* mouse_look: the mouse as player one's right stick and three of its buttons. g_look_let_go is hotkey_mouse's, which
+   lets the mouse go and holds it again */
+static MouseLook g_look;
+static int g_look_let_go;
+static u64 g_look_polled;
+static void look_binds(int bind[3]) {
+    bind[0] = g_settings.mouse_look_left_button;
+    bind[1] = g_settings.mouse_look_right_button;
+    bind[2] = g_settings.mouse_look_middle_button;
+}
 static int mouse_to_game(void) { return g_settings.joy_con_mouse ? !g_sdl3.mouse_let_go : g_sdl3.mouse_declared; }
 /* the mouse stops reaching the game (the key, or game_mouse changed): what it held comes up, and its motion not yet
    taken is dropped */
@@ -1631,6 +1642,11 @@ static void mouse_fed_update(void) {
 }
 /* hotkey_mouse: at Hotkey, mouse mode declared or ended, at Auto the mouse let go or held again */
 static void mouse_key(void) {
+    if (g_settings.mouse_look && !(g_sdl3.win && hid_mouse_mode())) {
+        g_look_let_go = !g_look_let_go;
+        LOG("input: mouse look %s\n", g_look_let_go ? "lets the mouse go" : "holds the mouse again");
+        return;
+    }
     if (g_settings.joy_con_mouse) {
         g_sdl3.mouse_let_go = !g_sdl3.mouse_let_go;
     } else {
@@ -1648,9 +1664,14 @@ static void mouse_hold_update(void) {
     if (!mode) g_sdl3.mouse_let_go = 0;
     mouse_fed_update();
     int game = g_settings.joy_con_mouse ? mode && !g_sdl3.mouse_let_go : g_sdl3.win && g_sdl3.mouse_declared;
+    /* mouse look holds it too, while the window has the keyboard: Alt+Tab lets it go */
+    if (g_sdl3.win && g_settings.mouse_look && !mode && !g_look_let_go &&
+        (SDL_GetWindowFlags(g_sdl3.win) & SDL_WINDOW_INPUT_FOCUS))
+        game = 1;
     int want = game && !overlay_shown() && !vpad_editing() && !overlay_keyboard_shown() && !ctrl_dialog_shown();
     if (want == g_sdl3.mouse_held) return;
     g_sdl3.mouse_held = want;
+    if (!want) mouse_look_reset(&g_look); /* what it held comes up, and the camera is left alone */
     if (!SDL_SetWindowRelativeMouseMode(g_sdl3.win, want))
         LOG("input: the mouse couldn't be %s: %s\n", want ? "held" : "let go", SDL_GetError());
     else if (!want)
@@ -1663,6 +1684,23 @@ static void mouse_hold_update(void) {
    while it doesn't reach the game (mouse_to_game) */
 static void game_mouse(const SDL_Event* e) {
     HidMouse* m = &g_hle.hid.mouse;
+    if (g_settings.mouse_look && g_sdl3.mouse_held && !mouse_to_game()) { /* the stick's, not an Ounce game's mouse */
+        int bind[3];
+        if (e->type == SDL_EVENT_MOUSE_MOTION) {
+            if (e->motion.which != SDL_TOUCH_MOUSEID)
+                mouse_look_motion(&g_look, e->motion.xrel, e->motion.yrel, g_settings.mouse_look_sensitivity,
+                                  g_settings.mouse_look_invert_y);
+        } else if (e->type != SDL_EVENT_MOUSE_WHEEL && e->button.which != SDL_TOUCH_MOUSEID) {
+            look_binds(bind);
+            mouse_look_button(&g_look,
+                              e->button.button == SDL_BUTTON_LEFT     ? 1u
+                              : e->button.button == SDL_BUTTON_RIGHT  ? 2u
+                              : e->button.button == SDL_BUTTON_MIDDLE ? 4u
+                                                                      : 0,
+                              e->type == SDL_EVENT_MOUSE_BUTTON_DOWN, bind, plat_ns());
+        }
+        return;
+    }
     if (!mouse_to_game()) return;
     pm_lock(&g_host.hid.input_lock);
     if (e->type == SDL_EVENT_MOUSE_MOTION) {
@@ -2283,6 +2321,7 @@ void video_poll(void) {
             case SDL_EVENT_KEY_UP: g_sdl3.keys_held &= ~keymap(e.key.scancode); break;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
                 g_sdl3.keys_held = 0;
+                mouse_look_reset(&g_look);
                 ui_lock();
                 vpad_release();
                 overlay_pointers_reset(); /* lifts that come without their presses don't tap the menu */
@@ -2309,6 +2348,11 @@ void video_poll(void) {
     /* the scripted presses act like keys, stick keys included. Bits 16..23 (the stick directions as buttons) can be
        scripted too, but the stick keys (40..47) are no npad buttons */
     u64 s = unattended_buttons(), k = g_sdl3.keys_held | s;
+    if (g_settings.mouse_look && g_sdl3.mouse_held) { /* the mouse's buttons, as keys are */
+        int bind[3];
+        look_binds(bind);
+        k |= mouse_look_buttons(&g_look, bind, plat_ns());
+    }
     if (s & ~g_sdl3.script_was & SNX_SCRIPT_HOME) {
         ui_lock();
         menu_open(!overlay_shown());
@@ -2442,6 +2486,12 @@ void video_poll(void) {
         if (acts & SNX_VPAD_DO_BUZZ) snx_vpad_sdl_buzz(g_sdl3.buzzer);
     }
     input_stick_clamp(&lx, &ly);
+    { /* mouse look adds to the right stick, whatever gave it (a controller, the keys), and then settles */
+        u64 now = plat_ns();
+        double dt = g_look_polled ? (double)(now - g_look_polled) / 1e9 : 0;
+        if (g_settings.mouse_look) mouse_look_take(&g_look, dt, &rx, &ry);
+        g_look_polled = now;
+    }
     input_stick_clamp(&rx, &ry);
     if (g_sdl3.press.listening) { /* the loading screen's: a pad's buttons held then reach the game only once let go */
         g_sdl3.menu_held_pad0 |= g_hle.hid.pad1.buttons;

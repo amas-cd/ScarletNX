@@ -1001,6 +1001,45 @@ setting Joy-Con mouse
     help How the mouse reaches an Ounce game as its Joy-Con mouse. 0 = only after hotkey_mouse (Ctrl+G) declares mouse
     help mode, which holds the mouse until a second press ends it, and nothing reaches the game before. 1 = always, as
     help before this setting: held while the game plays with it, and hotkey_mouse lets it go
+setting Mouse look
+    key mouse_look
+    int 0 1
+    default 0
+    words Off|On
+    help 1 = the mouse is player one's right stick: moving it turns the camera, added to what a controller gives, and
+    help its buttons press the game's (mouse_look_left, mouse_look_right, mouse_look_middle). The window holds the
+    help mouse, hidden, while the game has the focus. hotkey_mouse (Ctrl+G) lets it go and holds it again, and so do
+    help the game's menu and the software keyboard. 0 = the mouse is the touch screen's, as touch says
+setting Mouse look sensitivity
+    key mouse_look_sensitivity
+    int 1 100
+    default 50
+    help How far the camera turns for a movement of the mouse, with mouse_look: 1 the least, 100 the most
+setting Mouse look invert Y
+    key mouse_look_invert_y
+    int 0 1
+    default 0
+    words Off|On
+    help 1 = with mouse_look, the mouse moved up looks down
+setting Mouse look left button
+    key mouse_look_left
+    int 0 12
+    default 4
+    words None|A|B|X|Y|L|R|ZL|ZR|Plus|Minus|Left stick|Right stick
+    help The button the mouse's left button presses, with mouse_look. While another button of the mouse holds ZR, a
+    help press of the one that is Y lets ZR go for a moment: the bow drawn with one looses its arrow with the other
+setting Mouse look right button
+    key mouse_look_right
+    int 0 12
+    default 8
+    words None|A|B|X|Y|L|R|ZL|ZR|Plus|Minus|Left stick|Right stick
+    help The button the mouse's right button presses, with mouse_look
+setting Mouse look middle button
+    key mouse_look_middle
+    int 0 12
+    default 7
+    words None|A|B|X|Y|L|R|ZL|ZR|Plus|Minus|Left stick|Right stick
+    help The button the mouse's middle button presses, with mouse_look
 
 table g_gamepad_map_ini
 setting Button map

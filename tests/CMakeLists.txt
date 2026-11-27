@@ -3050,6 +3050,13 @@ snx_test_target(snx-test-native-video c23)
 target_link_libraries(snx-test-native-video PRIVATE scarletnx-common)
 add_test(NAME native_video COMMAND snx-test-native-video)
 
+add_executable(snx-test-mouse-look mouse_look.c "${PROJECT_SOURCE_DIR}/src/nx/runtime/platform/mouse_look.c")
+snx_test_target(snx-test-mouse-look gnu23)
+if(NOT WIN32)
+    target_link_libraries(snx-test-mouse-look PRIVATE m)
+endif()
+add_test(NAME mouse_look COMMAND snx-test-mouse-look)
+
 add_executable(snx-test-hid-motion hid_motion.c "${PROJECT_SOURCE_DIR}/src/nx/hle/services/hid_motion.c")
 snx_test_target(snx-test-hid-motion gnu23)
 target_link_libraries(snx-test-hid-motion PRIVATE scarletnx-common)

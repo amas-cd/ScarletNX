@@ -106,7 +106,7 @@ include("${PROJECT_SOURCE_DIR}/cmake/ship_walk.cmake")
 snx_ship_walk(gpu/shipped_pass.c)
 
 include("${PROJECT_SOURCE_DIR}/cmake/gui_themes.cmake")
-set(platform runtime/platform/log.c runtime/platform/plat_sdl.c runtime/platform/unattended.c
+set(platform runtime/platform/log.c runtime/platform/plat_sdl.c runtime/platform/unattended.c runtime/platform/mouse_look.c
              runtime/platform/backend/sdl3.c runtime/platform/audio_downmix.c
              runtime/platform/backend/gamepad.c runtime/platform/connect.c runtime/platform/tracy.c
              runtime/platform/ctrl_applet.c runtime/platform/ctrl_request.c runtime/platform/ctrl_scan.c
